@@ -1,0 +1,24 @@
+# Data (never commit raw data with student info)
+data/*.csv
+data/*.xlsx
+data/*.xls
+*.csv
+*.xlsx
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# OS
+.DS_Store
+
+# Databricks
+*.dbc
