@@ -104,6 +104,14 @@ train = df[df["ANO"] <= 2023].copy()
 val   = df[df["ANO"] == 2024].copy()
 test  = df[df["ANO"] == 2025].copy()
 
+# Delta Lake não aceita espaços em nomes de colunas — renomeia antes de salvar
+col_map = {c: c.replace(" ", "_") for c in df.columns if " " in c}
+if col_map:
+    print(f"Renomeando colunas: {col_map}")
+    train = train.rename(columns=col_map)
+    val   = val.rename(columns=col_map)
+    test  = test.rename(columns=col_map)
+
 print(f"Treino  (2022-2023): {len(train)} linhas | target=1: {train['target_ipv_alto'].mean()*100:.1f}%")
 print(f"Val     (2024):      {len(val)}  linhas | target=1: {val['target_ipv_alto'].mean()*100:.1f}%")
 print(f"Teste   (2025):      {len(test)} linhas | target=1: {test['target_ipv_alto'].mean()*100:.1f}%")

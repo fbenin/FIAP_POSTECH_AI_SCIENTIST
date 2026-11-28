@@ -57,7 +57,7 @@ model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@champion")
 
 # Entrada válida — aluno hipotético
 entrada_valida = pd.DataFrame([{
-    "Idade": 14, "Ano ingresso": 2020, "IAA": 7.5, "IEG": 8.2,
+    "Idade": 14, "Ano_ingresso": 2020, "IAA": 7.5, "IEG": 8.2,
     "IPS": 7.0, "IPP": 7.5, "IDA": 7.8, "IAN": 10.0, "Defasagem": 0,
     "Fase": "5", "Gênero": "Menino",
 }])
@@ -78,7 +78,7 @@ print("    Não substitui a avaliação profissional da equipe.")
 
 # COMMAND ----------
 
-REQUIRED_COLS = ["Idade", "Ano ingresso", "IAA", "IEG", "IPS", "IPP",
+REQUIRED_COLS = ["Idade", "Ano_ingresso", "IAA", "IEG", "IPS", "IPP",
                  "IDA", "IAN", "Defasagem", "Fase", "Gênero"]
 
 def safe_predict(data: dict):

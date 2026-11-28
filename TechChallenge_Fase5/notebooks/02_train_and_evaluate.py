@@ -21,7 +21,7 @@ from sklearn.metrics import (f1_score, roc_auc_score, precision_score,
                               ConfusionMatrixDisplay)
 import matplotlib.pyplot as plt
 
-NUMERIC_FEATURES  = ["Idade", "Ano ingresso", "IAA", "IEG",
+NUMERIC_FEATURES  = ["Idade", "Ano_ingresso", "IAA", "IEG",
                      "IPS", "IPP", "IDA", "IAN", "Defasagem"]
 CATEGORICAL_FEATURES = ["Fase", "Gênero"]
 TARGET = "target_ipv_alto"
