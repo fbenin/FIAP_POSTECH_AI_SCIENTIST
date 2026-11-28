@@ -25,8 +25,12 @@ NUMERIC_FEATURES  = ["Idade", "Ano_ingresso", "IAA", "IEG",
                      "IPS", "IPP", "IDA", "IAN", "Defasagem"]
 CATEGORICAL_FEATURES = ["Fase", "Gênero"]
 TARGET = "target_ipv_alto"
-EXPERIMENT_NAME = "/Users/fbenin@gmail.com/passos-magicos-experiment"
 QUALITY_GATE = {"f1": 0.65, "roc_auc": 0.70}
+
+# Detecta o e-mail do utilizador atual no Databricks (evita erro de caminho errado)
+_user = spark.sql("SELECT current_user()").collect()[0][0]
+EXPERIMENT_NAME = f"/Users/{_user}/passos-magicos-experiment"
+print(f"Experiment: {EXPERIMENT_NAME}")
 
 # COMMAND ----------
 # MAGIC %md ## 1. Carrega splits Delta

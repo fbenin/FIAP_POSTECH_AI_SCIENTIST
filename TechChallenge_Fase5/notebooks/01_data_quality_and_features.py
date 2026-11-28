@@ -84,7 +84,7 @@ plt.show()
 
 # COMMAND ----------
 
-feat_num = ["IAA", "IEG", "IPS", "IDA", "IAN", "Defasagem", "Idade"]
+feat_num = ["IAA", "IEG", "IPS", "IPP", "IDA", "IAN", "Defasagem", "Idade"]
 fig, axes = plt.subplots(2, 4, figsize=(16, 8))
 axes = axes.flatten()
 for i, col in enumerate(feat_num):
