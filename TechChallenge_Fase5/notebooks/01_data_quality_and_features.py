@@ -7,11 +7,14 @@
 
 # COMMAND ----------
 
+%pip install seaborn --quiet
+
+# COMMAND ----------
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-from pyspark.sql import functions as F
 
 # COMMAND ----------
 # MAGIC %md ## 1. Ingestão
