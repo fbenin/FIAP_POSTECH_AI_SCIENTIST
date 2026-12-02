@@ -6,9 +6,16 @@ Pipeline completo de Machine Learning para apoiar a identificação de alunos qu
 
 ## Problema
 
-**Target:** Prever se um aluno terá IPV alto (>= 7) — Indicador do Ponto de Virada  
-**Tipo:** Classificação binária  
-**Dados:** PEDE 2022–2025 (~3.900 alunos com IPV registrado)
+**Target:** Prever se um aluno terá IPV alto (>= 7) — Indicador do Ponto de Virada — no **ano seguinte** (`target_next`)  
+**Tipo:** Classificação binária, **longitudinal** (features do ano `t` → IPV de `t+1`)  
+**Unidade:** par aluno-ano `(RA, t)` com `t+1` existente — ~1.849 pares  
+**Dados:** PEDE 2022–2025
+
+> **Por que longitudinal?** Prever o IPV do *mesmo* ano a partir dos outros
+> indicadores não tem um "momento da previsão" real (todos são medidos na mesma
+> avaliação do PEDE) e é circular (R²≈0.61). Prever o ano seguinte cria um
+> momento legítimo e quebra o vazamento (correlação cai de ~0.6 para ~0.2).
+> Detalhes e o raciocínio completo em [`docs/architecture.md`](docs/architecture.md).
 
 ## Estrutura do repositório
 
@@ -53,7 +60,7 @@ No Databricks → Workspace → Repos → Add repo → URL deste repositório
 ### 4. Executar os notebooks em ordem
 
 ```
-01_data_quality_and_features.py  → gera pm_train, pm_val, pm_test
+01_data_quality_and_features.py  → gera pm_pairs_train, pm_pairs_test
 02_train_and_evaluate.py         → treina, registra no MLflow, imprime run_id
 03_register_and_inference.py     → registra no Model Registry, demonstra inferência
 ```

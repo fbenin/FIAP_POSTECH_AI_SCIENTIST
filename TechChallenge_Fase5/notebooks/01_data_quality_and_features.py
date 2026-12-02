@@ -1,9 +1,15 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Notebook 01 — Qualidade de Dados e Features
-# MAGIC **Projeto:** Passos Mágicos — Previsão de IPV Alto
-# MAGIC **Target:** `target_ipv_alto` = 1 se IPV >= 7, 0 caso contrário
+# MAGIC # Notebook 01 — Qualidade de Dados e Features (Longitudinal)
+# MAGIC **Projeto:** Passos Mágicos — Previsão de IPV Alto no PRÓXIMO ano
+# MAGIC **Unidade de análise:** par aluno-ano (RA, ano t) com ano t+1 existente
+# MAGIC **Target:** `target_next` = 1 se IPV(t+1) >= 7
 # MAGIC **Fonte:** tabela `workspace.default.passos_magicos_final`
+# MAGIC
+# MAGIC Por que longitudinal? Ver `docs/architecture.md`. Em resumo: IPV e os
+# MAGIC demais indicadores são medidos na MESMA avaliação anual do PEDE — prever
+# MAGIC o IPV do mesmo ano a partir dos outros indicadores não tem um "momento da
+# MAGIC previsão" real e é circular. Prever o ano SEGUINTE resolve isso.
 
 # COMMAND ----------
 
@@ -16,6 +22,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+IPV_HIGH = 7.0
+FEATURES = ["Idade", "Ano_ingresso", "IAA", "IEG", "IPS", "IPP",
+            "IDA", "IAN", "Defasagem", "Fase", "Gênero"]
+
 # COMMAND ----------
 # MAGIC %md ## 1. Ingestão
 
@@ -23,7 +33,10 @@ import seaborn as sns
 
 df_spark = spark.read.table("workspace.default.passos_magicos_final")
 df = df_spark.toPandas()
-print(f"Shape: {df.shape}")
+
+# Delta Lake não aceita espaços em nomes de coluna — padroniza já na ingestão
+df = df.rename(columns={c: c.replace(" ", "_") for c in df.columns if " " in c})
+print(f"Shape bruto: {df.shape} | alunos únicos: {df['RA'].nunique()}")
 display(df_spark.limit(5))
 
 # COMMAND ----------
@@ -34,94 +47,93 @@ display(df_spark.limit(5))
 print("=== Tipos de dado ===")
 print(df.dtypes)
 print(f"\n=== Duplicatas (RA + ANO) ===")
-dups = df.duplicated(subset=["RA", "ANO"]).sum()
-print(f"Duplicatas: {dups}")
+print(f"Duplicatas: {df.duplicated(subset=['RA', 'ANO']).sum()}")
 
 print(f"\n=== Nulos por coluna (%) ===")
 null_pct = (df.isnull().mean() * 100).round(1).sort_values(ascending=False)
 print(null_pct[null_pct > 0])
 
-# COMMAND ----------
-
-# Faixas plausíveis (0–10 para indicadores)
 indicadores = ["IAA", "IEG", "IPS", "IPP", "IDA", "IAN", "IPV"]
-print("=== Valores fora de faixa (0–10) ===")
+print("\n=== Valores fora de faixa (0–10) ===")
 for col in indicadores:
     if col in df.columns:
         out = df[(df[col] < 0) | (df[col] > 10)][col].count()
-        if out:
-            print(f"  {col}: {out} valores fora de faixa")
-        else:
-            print(f"  {col}: OK")
+        print(f"  {col}: {'OK' if out == 0 else f'{out} fora de faixa'}")
 
 # COMMAND ----------
-# MAGIC %md ## 3. Distribuição do target
+# MAGIC %md ## 3. Estrutura de painel (quantos alunos repetem ao longo dos anos)
 
 # COMMAND ----------
 
-print("=== Distribuição do target ===")
-print(df["target_ipv_alto"].value_counts())
-print(f"\n% IPV alto (target=1): {df['target_ipv_alto'].mean()*100:.1f}%")
+anos_por_aluno = df.groupby("RA")["ANO"].nunique().value_counts().sort_index()
+print("Distribuição de #anos observados por aluno:")
+print(anos_por_aluno)
+print(f"\nAlunos com >= 2 anos (geram pelo menos 1 par): "
+      f"{(df.groupby('RA')['ANO'].nunique() >= 2).sum()}")
+
+# COMMAND ----------
+# MAGIC %md ## 4. Construção dos pares longitudinais (ano t → ano t+1)
+
+# COMMAND ----------
+
+current = df[["RA", "ANO", "IPV"] + FEATURES].copy()
+current = current.rename(columns={"ANO": "ANO_t", "IPV": "IPV_t"})
+current["ANO_next"] = current["ANO_t"] + 1
+
+nxt = df[["RA", "ANO", "IPV"]].rename(columns={"ANO": "ANO_next", "IPV": "IPV_next"})
+
+pairs = current.merge(nxt, on=["RA", "ANO_next"], how="inner")
+pairs["target_atual"] = (pairs["IPV_t"] >= IPV_HIGH).astype(int)   # baseline persistência
+pairs["target_next"]  = (pairs["IPV_next"] >= IPV_HIGH).astype(int)  # alvo
+
+print(f"Pares construídos: {len(pairs)}")
+print(f"Pares por ano-alvo (ANO_next):")
+print(pairs["ANO_next"].value_counts().sort_index())
+
+# COMMAND ----------
+# MAGIC %md ## 5. Distribuição do target e verificação de leakage
+
+# COMMAND ----------
+
+print(f"% target_next = 1 (global): {pairs['target_next'].mean()*100:.1f}%")
+print("\n% por ano-alvo:")
+print(pairs.groupby("ANO_next")["target_next"].mean().round(3))
+
+# Evidência de que o longitudinal NÃO é circular: a correlação dos indicadores
+# do ano t com o IPV do ano t+1 é muito menor que no mesmo ano.
+ind_t = ["IAA", "IEG", "IPS", "IPP", "IDA", "IAN"]
+corr_next = pairs[ind_t].corrwith(pairs["IPV_next"]).round(3)
+print("\nCorrelação indicador(t) vs IPV(t+1) — deve ser moderada/baixa:")
+print(corr_next)
 
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-
-df["target_ipv_alto"].value_counts().plot(kind="bar", ax=axes[0],
+pairs["target_next"].value_counts().plot(kind="bar", ax=axes[0],
     color=["#e74c3c", "#2ecc71"], edgecolor="black")
-axes[0].set_title("Distribuição do Target (IPV >= 7)")
-axes[0].set_xticklabels(["IPV baixo (0)", "IPV alto (1)"], rotation=0)
-axes[0].set_ylabel("Contagem")
-
-df.groupby("ANO")["target_ipv_alto"].mean().plot(kind="bar", ax=axes[1],
+axes[0].set_title("Target (IPV ano seguinte >= 7)")
+axes[0].set_xticklabels(["baixo (0)", "alto (1)"], rotation=0)
+pairs.groupby("ANO_next")["target_next"].mean().plot(kind="bar", ax=axes[1],
     color="#3498db", edgecolor="black")
-axes[1].set_title("% IPV Alto por Ano")
-axes[1].set_ylabel("Proporção")
-axes[1].set_ylim(0, 1)
-plt.tight_layout()
-plt.show()
+axes[1].set_title("% IPV alto por ano-alvo"); axes[1].set_ylim(0, 1)
+plt.tight_layout(); plt.show()
 
 # COMMAND ----------
-# MAGIC %md ## 4. Análise exploratória das features
+# MAGIC %md ## 6. Split temporal pelo ano-alvo (treino < 2025, teste = 2025)
 
 # COMMAND ----------
 
-feat_num = ["IAA", "IEG", "IPS", "IPP", "IDA", "IAN", "Defasagem", "Idade"]
-fig, axes = plt.subplots(2, 4, figsize=(16, 8))
-axes = axes.flatten()
-for i, col in enumerate(feat_num):
-    df.boxplot(column=col, by="target_ipv_alto", ax=axes[i])
-    axes[i].set_title(col)
-    axes[i].set_xlabel("Target (0=baixo, 1=alto)")
-plt.suptitle("Distribuição das features por target")
-plt.tight_layout()
-plt.show()
+train = pairs[pairs["ANO_next"] < 2025].copy()
+test  = pairs[pairs["ANO_next"] == 2025].copy()
+
+print(f"Treino (ANO_next 2023–2024): {len(train)} pares | target=1: {train['target_next'].mean()*100:.1f}%")
+print(f"Teste  (ANO_next 2025):      {len(test)} pares | target=1: {test['target_next'].mean()*100:.1f}%")
+print("\nO teste é 100% futuro — sustenta a ausência de vazamento temporal.")
 
 # COMMAND ----------
-# MAGIC %md ## 5. Split temporal (treino / validação / teste)
+# MAGIC %md ## 7. Salva como tabelas Delta
 
 # COMMAND ----------
 
-train = df[df["ANO"] <= 2023].copy()
-val   = df[df["ANO"] == 2024].copy()
-test  = df[df["ANO"] == 2025].copy()
-
-# Delta Lake não aceita espaços em nomes de colunas — renomeia antes de salvar
-col_map = {c: c.replace(" ", "_") for c in df.columns if " " in c}
-if col_map:
-    print(f"Renomeando colunas: {col_map}")
-    train = train.rename(columns=col_map)
-    val   = val.rename(columns=col_map)
-    test  = test.rename(columns=col_map)
-
-print(f"Treino  (2022-2023): {len(train)} linhas | target=1: {train['target_ipv_alto'].mean()*100:.1f}%")
-print(f"Val     (2024):      {len(val)}  linhas | target=1: {val['target_ipv_alto'].mean()*100:.1f}%")
-print(f"Teste   (2025):      {len(test)} linhas | target=1: {test['target_ipv_alto'].mean()*100:.1f}%")
-
-# COMMAND ----------
-# MAGIC %md ## 6. Salva como tabelas Delta
-
-# COMMAND ----------
-
-for name, subset in [("train", train), ("val", val), ("test", test)]:
+for name, subset in [("pairs_train", train), ("pairs_test", test)]:
     spark.createDataFrame(subset).write.format("delta").mode("overwrite") \
         .saveAsTable(f"workspace.default.pm_{name}")
     print(f"Tabela workspace.default.pm_{name} salva — {len(subset)} linhas")

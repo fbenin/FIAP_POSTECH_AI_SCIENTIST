@@ -1,7 +1,9 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Notebook 03 — Registro, Deploy e Inferência
+# MAGIC # Notebook 03 — Registro, Deploy e Inferência (Longitudinal)
 # MAGIC Registra o modelo aprovado no MLflow Model Registry e demonstra inferência.
+# MAGIC O modelo estima a probabilidade de IPV alto no PRÓXIMO ano a partir dos
+# MAGIC indicadores do ano atual.
 
 # COMMAND ----------
 
@@ -11,7 +13,8 @@ import pandas as pd
 import json
 
 MODEL_NAME      = "passos-magicos-ipv-classifier"
-EXPERIMENT_NAME = "/Users/fbenin@gmail.com/passos-magicos-experiment"
+_user = spark.sql("SELECT current_user()").collect()[0][0]
+EXPERIMENT_NAME = f"/Users/{_user}/passos-magicos-experiment"
 
 # Cole aqui o run_id impresso no Notebook 02
 PROMOTED_RUN_ID = ""  # <-- preencha após rodar o Notebook 02
@@ -39,9 +42,10 @@ client = MlflowClient()
 client.update_registered_model(
     name=MODEL_NAME,
     description=(
-        "Classifica alunos da Passos Mágicos com alto IPV (ponto de virada >= 7). "
-        "Features: IAA, IEG, IPS, IPP, IDA, IAN, Fase, Idade, Defasagem, Gênero. "
-        "Treinado com GradientBoosting. Quality gate: F1>=0.65, ROC-AUC>=0.70."
+        "Estima se um aluno da Passos Mágicos terá IPV alto (ponto de virada >= 7) "
+        "no PRÓXIMO ano letivo, a partir dos indicadores do ano atual "
+        "(IAA, IEG, IPS, IPP, IDA, IAN, Fase, Idade, Defasagem, Gênero, Ano_ingresso). "
+        "GradientBoosting. Quality gate relativo: supera baselines Dummy e Persistência."
     )
 )
 
@@ -55,7 +59,7 @@ print(f"Alias 'champion' apontado para versão {result.version}")
 
 model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@champion")
 
-# Entrada válida — aluno hipotético
+# Entrada válida — aluno hipotético (indicadores do ano ATUAL)
 entrada_valida = pd.DataFrame([{
     "Idade": 14, "Ano_ingresso": 2020, "IAA": 7.5, "IEG": 8.2,
     "IPS": 7.0, "IPP": 7.5, "IDA": 7.8, "IAN": 10.0, "Defasagem": 0,
@@ -64,13 +68,14 @@ entrada_valida = pd.DataFrame([{
 
 pred   = int(model.predict(entrada_valida)[0])
 proba  = float(model.predict_proba(entrada_valida)[0][1])
-label  = "IPV alto (ponto de virada provável)" if pred == 1 else "IPV baixo (atenção recomendada)"
+label  = ("IPV alto no próximo ano (trajetória de ponto de virada)" if pred == 1
+          else "IPV baixo no próximo ano (acompanhamento recomendado)")
 
 print("=== INFERÊNCIA — Entrada Válida ===")
 print(entrada_valida.to_string())
 print(f"\nPrevisão:    {pred} — {label}")
-print(f"Probabilidade IPV alto: {proba:.1%}")
-print("\n⚠️  Esta previsão é um sinal de apoio pedagógico.")
+print(f"Probabilidade de IPV alto no próximo ano: {proba:.1%}")
+print("\n⚠️  Previsão para o PRÓXIMO ano e sinal de apoio pedagógico.")
 print("    Não substitui a avaliação profissional da equipe.")
 
 # COMMAND ----------
@@ -110,19 +115,19 @@ print(safe_predict({**entrada_valida.iloc[0].to_dict(), "IEG": "alto"}))
 # COMMAND ----------
 
 # Carrega teste e registra predições para monitoramento futuro
-test  = spark.read.table("workspace.default.pm_test").toPandas()
+test  = spark.read.table("workspace.default.pm_pairs_test").toPandas()
 FEAT  = REQUIRED_COLS
 
 X_test = test[FEAT]
 preds  = model.predict(X_test)
 probas = model.predict_proba(X_test)[:, 1]
 
-monitor_df = test[["RA", "ANO", "target_ipv_alto"]].copy()
-monitor_df["pred"]             = preds
-monitor_df["proba_ipv_alto"]   = probas.round(3)
-monitor_df["acerto"]           = (monitor_df["pred"] == monitor_df["target_ipv_alto"]).astype(int)
-monitor_df["run_id"]           = PROMOTED_RUN_ID
-monitor_df["modelo_versao"]    = result.version
+monitor_df = test[["RA", "ANO_t", "ANO_next", "target_next"]].copy()
+monitor_df["pred"]           = preds
+monitor_df["proba_ipv_alto"] = probas.round(3)
+monitor_df["acerto"]         = (monitor_df["pred"] == monitor_df["target_next"]).astype(int)
+monitor_df["run_id"]         = PROMOTED_RUN_ID
+monitor_df["modelo_versao"]  = result.version
 
 spark.createDataFrame(monitor_df).write.format("delta").mode("overwrite") \
     .saveAsTable("workspace.default.pm_predictions_log")

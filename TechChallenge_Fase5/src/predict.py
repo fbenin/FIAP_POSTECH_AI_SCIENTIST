@@ -1,18 +1,23 @@
 """
 Prediction utilities for model consumption and input validation.
+
+The model is LONGITUDINAL: given a student's indicators at the end of the
+current year, it estimates the probability that the student will have a HIGH
+IPV (ponto de virada >= 7) in the FOLLOWING year.
 """
 import pandas as pd
 import numpy as np
-import mlflow.sklearn
-from features import NUMERIC_FEATURES, CATEGORICAL_FEATURES
+from features import NUMERIC_FEATURES, CATEGORICAL_FEATURES, FEATURES
 
-REQUIRED_INPUT_COLS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+REQUIRED_INPUT_COLS = FEATURES
 
-LABEL_MAP = {1: "IPV alto (ponto de virada provável)",
-             0: "IPV baixo (atenção recomendada)"}
+LABEL_MAP = {
+    1: "Tende a IPV alto no próximo ano (trajetória de ponto de virada)",
+    0: "Tende a IPV baixo no próximo ano (acompanhamento recomendado)",
+}
 
 DISCLAIMER = (
-    "⚠️  Esta previsão é um sinal de apoio pedagógico. "
+    "⚠️  Previsão para o PRÓXIMO ano letivo e sinal de apoio pedagógico. "
     "Não substitui a avaliação profissional da equipe da associação."
 )
 
@@ -42,6 +47,6 @@ def predict(model, data: dict) -> dict:
     return {
         "prediction": pred,
         "label":       LABEL_MAP[pred],
-        "probability_ipv_alto": round(proba, 3),
+        "probability_ipv_alto_proximo_ano": round(proba, 3),
         "disclaimer":  DISCLAIMER,
     }

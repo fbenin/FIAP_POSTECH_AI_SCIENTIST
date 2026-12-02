@@ -1,6 +1,13 @@
 """
-Feature engineering for Passos Mágicos ML pipeline.
-All transformations are reproducible and free of data leakage.
+Feature engineering for the Passos Mágicos ML pipeline.
+
+Design decision — LONGITUDINAL target (ano t -> ano t+1):
+    We predict whether a student will reach a HIGH IPV (ponto de virada >= 7)
+    in the FOLLOWING school year, using only the indicators available at the
+    end of the CURRENT year. This gives a legitimate "momento da previsão"
+    and avoids the leakage of the same-year formulation (IPV and the other
+    indicators are all produced in the SAME annual PEDE assessment).
+    See docs/architecture.md for the full rationale.
 """
 import pandas as pd
 import numpy as np
@@ -10,13 +17,20 @@ from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 
 
-NUMERIC_FEATURES = ["Idade", "Ano ingresso", "IAA", "IEG", "IPS", "IPP",
+# Canonical column names (underscore, no spaces — Delta Lake safe).
+# The raw CSV ships "Ano ingresso" with a space; data.normalize_columns()
+# renames it to "Ano_ingresso" at load time so the whole pipeline is consistent.
+NUMERIC_FEATURES = ["Idade", "Ano_ingresso", "IAA", "IEG", "IPS", "IPP",
                     "IDA", "IAN", "Defasagem"]
 CATEGORICAL_FEATURES = ["Fase", "Gênero"]
-TARGET_COL = "target_ipv_alto"
+FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 
-FASE_ORDER = ["Alfa", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-              "10", "11", "12", "13"]
+# Indicators measured each year (used to derive the target).
+INDICATORS = ["IAA", "IEG", "IPS", "IPP", "IDA", "IAN", "IPV"]
+
+IPV_HIGH_THRESHOLD = 7.0
+TARGET_COL = "target_next"          # IPV(t+1) >= 7
+CURRENT_LABEL_COL = "target_atual"  # IPV(t)   >= 7  (persistence baseline)
 
 
 def build_preprocessor() -> ColumnTransformer:
@@ -36,18 +50,48 @@ def build_preprocessor() -> ColumnTransformer:
 
 
 def get_feature_names(preprocessor: ColumnTransformer) -> list[str]:
-    return NUMERIC_FEATURES + CATEGORICAL_FEATURES
+    return FEATURES
 
 
-def split_by_year(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Temporal split: train 2022-2023, val 2024, test 2025."""
-    train = df[df["ANO"] <= 2023].copy()
-    val   = df[df["ANO"] == 2024].copy()
-    test  = df[df["ANO"] == 2025].copy()
-    return train, val, test
+def build_longitudinal_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """Build (ano t -> ano t+1) training pairs, one row per student-year.
+
+    Features come from year t; the target is the student's IPV in year t+1.
+    A student only yields a pair for years where the next year also exists.
+
+    Returns a DataFrame with: RA, ANO_t, ANO_next, <FEATURES>,
+    target_atual (IPV_t >= 7) and target_next (IPV_{t+1} >= 7).
+    """
+    current = df[["RA", "ANO", "IPV"] + FEATURES].copy()
+    current = current.rename(columns={"ANO": "ANO_t", "IPV": "IPV_t"})
+    current["ANO_next"] = current["ANO_t"] + 1
+
+    nxt = df[["RA", "ANO", "IPV"]].rename(
+        columns={"ANO": "ANO_next", "IPV": "IPV_next"})
+
+    pairs = current.merge(nxt, on=["RA", "ANO_next"], how="inner")
+
+    pairs[CURRENT_LABEL_COL] = (pairs["IPV_t"] >= IPV_HIGH_THRESHOLD).astype(int)
+    pairs[TARGET_COL] = (pairs["IPV_next"] >= IPV_HIGH_THRESHOLD).astype(int)
+
+    cols = (["RA", "ANO_t", "ANO_next"] + FEATURES
+            + ["IPV_t", "IPV_next", CURRENT_LABEL_COL, TARGET_COL])
+    return pairs[cols].reset_index(drop=True)
+
+
+def split_pairs(pairs: pd.DataFrame,
+                test_year: int = 2025) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Temporal split on the TARGET year (ANO_next).
+
+    Test is fully held out in the future (pairs predicting `test_year`), which
+    is what makes the no-leakage claim credible. Everything earlier is train.
+    """
+    train = pairs[pairs["ANO_next"] < test_year].copy()
+    test = pairs[pairs["ANO_next"] == test_year].copy()
+    return train, test
 
 
 def prepare_Xy(df: pd.DataFrame) -> tuple:
-    X = df[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+    X = df[FEATURES]
     y = df[TARGET_COL]
     return X, y
