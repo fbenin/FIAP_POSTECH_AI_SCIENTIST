@@ -6,9 +6,15 @@ Pipeline completo de Machine Learning para apoiar a identificação de alunos qu
 
 ## Problema
 
-**Target:** Prever se um aluno terá IPV alto (>= 7) — Indicador do Ponto de Virada  
-**Tipo:** Classificação binária  
-**Dados:** PEDE 2022–2025 (~3.900 alunos com IPV registrado)
+**Achado central:** prever o IPV do **ano seguinte** a partir dos indicadores do ano atual **não é aprendível** com estes dados (AUC ~0.5 no teste 2025; confirmado em classificação, regressão e "queda"). Documentamos isso como a análise principal.
+
+**Modelo entregue (deploy):** classificador de **triagem descritiva** do mesmo ano — `target_ipv_alto` = IPV(t) >= 7 — que consolida os indicadores atuais num flag único para **priorizar acompanhamento**. É assumido como triagem, **não previsão**, e a circularidade (IPV ~ seus próprios indicadores) é reconhecida abertamente.
+
+**Tipo:** classificação binária · **Dados:** PEDE 2022–2025
+
+> Raciocínio completo (por que o futuro não é previsível, por que o mesmo-ano é
+> triagem e não previsão, e por que mesmo assim é entregável) em
+> [`docs/architecture.md`](docs/architecture.md).
 
 ## Estrutura do repositório
 
@@ -53,8 +59,8 @@ No Databricks → Workspace → Repos → Add repo → URL deste repositório
 ### 4. Executar os notebooks em ordem
 
 ```
-01_data_quality_and_features.py  → gera pm_train, pm_val, pm_test
-02_train_and_evaluate.py         → treina, registra no MLflow, imprime run_id
+01_data_quality_and_features.py  → gera pm_cur_train/test (deploy) e pm_pairs_train/test (análise)
+02_train_and_evaluate.py         → análise longitudinal + treino triagem + MLflow, imprime run_id
 03_register_and_inference.py     → registra no Model Registry, demonstra inferência
 ```
 

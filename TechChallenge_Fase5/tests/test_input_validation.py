@@ -12,7 +12,7 @@ from predict import validate_input, REQUIRED_INPUT_COLS
 
 
 VALID_INPUT = {
-    "Idade": 14, "Ano ingresso": 2020, "IAA": 7.5, "IEG": 8.0,
+    "Idade": 14, "Ano_ingresso": 2020, "IAA": 7.5, "IEG": 8.0,
     "IPS": 6.5, "IPP": 7.0, "IDA": 7.2, "IAN": 10.0, "Defasagem": 0,
     "Fase": "5", "Gênero": "Menino",
 }
