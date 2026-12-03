@@ -6,16 +6,15 @@ Pipeline completo de Machine Learning para apoiar a identificação de alunos qu
 
 ## Problema
 
-**Target:** Prever se um aluno terá IPV alto (>= 7) — Indicador do Ponto de Virada — no **ano seguinte** (`target_next`)  
-**Tipo:** Classificação binária, **longitudinal** (features do ano `t` → IPV de `t+1`)  
-**Unidade:** par aluno-ano `(RA, t)` com `t+1` existente — ~1.849 pares  
-**Dados:** PEDE 2022–2025
+**Achado central:** prever o IPV do **ano seguinte** a partir dos indicadores do ano atual **não é aprendível** com estes dados (AUC ~0.5 no teste 2025; confirmado em classificação, regressão e "queda"). Documentamos isso como a análise principal.
 
-> **Por que longitudinal?** Prever o IPV do *mesmo* ano a partir dos outros
-> indicadores não tem um "momento da previsão" real (todos são medidos na mesma
-> avaliação do PEDE) e é circular (R²≈0.61). Prever o ano seguinte cria um
-> momento legítimo e quebra o vazamento (correlação cai de ~0.6 para ~0.2).
-> Detalhes e o raciocínio completo em [`docs/architecture.md`](docs/architecture.md).
+**Modelo entregue (deploy):** classificador de **triagem descritiva** do mesmo ano — `target_ipv_alto` = IPV(t) >= 7 — que consolida os indicadores atuais num flag único para **priorizar acompanhamento**. É assumido como triagem, **não previsão**, e a circularidade (IPV ~ seus próprios indicadores) é reconhecida abertamente.
+
+**Tipo:** classificação binária · **Dados:** PEDE 2022–2025
+
+> Raciocínio completo (por que o futuro não é previsível, por que o mesmo-ano é
+> triagem e não previsão, e por que mesmo assim é entregável) em
+> [`docs/architecture.md`](docs/architecture.md).
 
 ## Estrutura do repositório
 
@@ -60,8 +59,8 @@ No Databricks → Workspace → Repos → Add repo → URL deste repositório
 ### 4. Executar os notebooks em ordem
 
 ```
-01_data_quality_and_features.py  → gera pm_pairs_train, pm_pairs_test
-02_train_and_evaluate.py         → treina, registra no MLflow, imprime run_id
+01_data_quality_and_features.py  → gera pm_cur_train/test (deploy) e pm_pairs_train/test (análise)
+02_train_and_evaluate.py         → análise longitudinal + treino triagem + MLflow, imprime run_id
 03_register_and_inference.py     → registra no Model Registry, demonstra inferência
 ```
 

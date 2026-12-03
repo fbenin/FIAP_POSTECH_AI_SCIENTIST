@@ -82,17 +82,22 @@ def train_candidate(X_train, y_train, X_val, y_val,
     return run.info.run_id, metrics
 
 
-def passes_quality_gate(candidate: dict, dummy: dict, persistence: dict,
-                        min_auc: float = 0.60) -> tuple[bool, list[str]]:
-    """Relative gate: candidate must beat both baselines and clear a realistic
-    AUC floor. Returns (approved, list of human-readable reasons)."""
+def passes_quality_gate(candidate: dict, dummy: dict,
+                        persistence: dict | None = None,
+                        min_auc: float = 0.70) -> tuple[bool, list[str]]:
+    """Relative gate: candidate must beat the Dummy baseline and clear a
+    realistic AUC floor. If a persistence baseline is given (longitudinal
+    analysis), it must beat that too. Returns (approved, reasons)."""
     reasons = []
     ok_auc_floor = candidate["roc_auc"] >= min_auc
     ok_beats_dummy = candidate["roc_auc"] > dummy["roc_auc"] and candidate["f1"] >= dummy["f1"]
-    ok_beats_persist = candidate["roc_auc"] > persistence["roc_auc"]
-
-    reasons.append(f"AUC >= {min_auc} (piso realista): {'OK' if ok_auc_floor else 'FALHOU'} ({candidate['roc_auc']})")
+    reasons.append(f"AUC >= {min_auc} (piso): {'OK' if ok_auc_floor else 'FALHOU'} ({candidate['roc_auc']})")
     reasons.append(f"Supera Dummy (AUC {dummy['roc_auc']} / F1 {dummy['f1']}): {'OK' if ok_beats_dummy else 'FALHOU'}")
-    reasons.append(f"Supera persistência (AUC {persistence['roc_auc']}): {'OK' if ok_beats_persist else 'FALHOU'}")
 
-    return (ok_auc_floor and ok_beats_dummy and ok_beats_persist), reasons
+    ok = ok_auc_floor and ok_beats_dummy
+    if persistence is not None:
+        ok_beats_persist = candidate["roc_auc"] > persistence["roc_auc"]
+        reasons.append(f"Supera persistência (AUC {persistence['roc_auc']}): {'OK' if ok_beats_persist else 'FALHOU'}")
+        ok = ok and ok_beats_persist
+
+    return ok, reasons

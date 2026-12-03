@@ -2,43 +2,43 @@
 
 ## Descrição
 
-Modelo de classificação binária que estima se um aluno da Associação Passos Mágicos
-terá um IPV (Indicador do Ponto de Virada) alto (>= 7) no **ano letivo seguinte**,
-a partir dos indicadores do ano atual.
+Classificador de **triagem descritiva**: a partir dos indicadores do ano atual
+de um aluno da Associação Passos Mágicos, consolida um flag de IPV alto/baixo
+(ponto de virada >= 7) para apoiar a priorização de acompanhamento.
+
+**Não é previsão de futuro.** A previsão prospectiva (IPV do ano seguinte) foi
+avaliada e descartada por não ser aprendível com estes dados (AUC ~0.5 no teste);
+ver `architecture.md`. O modelo também não traz informação nova além do próprio
+IPV (circularidade assumida) — seu valor é operacional e de demonstração do ciclo
+MLOps.
 
 ## Uso pretendido
 
 **Para:** Equipe pedagógica da Associação Passos Mágicos  
-**Finalidade:** Apoio à identificação de alunos que podem precisar de acompanhamento no próximo ciclo  
-**Momento da previsão:** fim do ano letivo `t`, usando os indicadores já consolidados de `t`, para sinalizar a trajetória esperada em `t+1`. As features NÃO incluem o IPV/INDE do ano `t` (ligados ao alvo) — ver `architecture.md` para a justificativa de ausência de vazamento.
+**Finalidade:** Triagem/priorização de alunos que podem precisar de acompanhamento  
+**Momento:** Após a consolidação dos indicadores PEDE do ciclo atual
 
 ## Uso fora do escopo
 
 - **NÃO deve** ser usado como único critério para decisões sobre um aluno
+- **NÃO deve** ser interpretado como previsão do futuro do aluno
 - **NÃO deve** substituir avaliação profissional de educadores e psicólogos
 - **NÃO deve** ser apresentado ao aluno ou responsável como rótulo definitivo
-- **NÃO deve** ser usado para exclusão ou punição
 
-## Performance (conjunto de teste — ano-alvo 2025)
+## Performance
 
-| Métrica | Valor |
-|---|---|
-| F1-score | ver Notebook 02 |
-| ROC-AUC | ver Notebook 02 |
-| Precision | ver Notebook 02 |
-| Recall | ver Notebook 02 |
-
-Comparar sempre com as baselines Dummy e Persistência (o modelo só foi promovido
-por superá-las — quality gate relativo).
+| Conjunto | Métrica | Valor |
+|---|---|---|
+| Teste 2025 (triagem) | F1 / ROC-AUC | ver Notebook 02 (alto — reflete circularidade) |
+| Teste 2025 (longitudinal) | ROC-AUC | ~0.5 — documenta que o futuro não é previsível |
 
 ## Vieses e limitações conhecidos
 
-- Previsão longitudinal depende de alunos com ≥ 2 anos observados → não cobre quem entrou há pouco
+- **Circularidade:** o alvo (IPV) correlaciona-se com os próprios indicadores de entrada
 - Dados apenas de alunos já na associação → não generaliza para outras populações
 - 2022 não possui IPP → imputado com mediana
-- Ano-alvo 2023 tem ~88% de positivos (anomalia) vs ~65% nos demais → afeta calibração
-- Apenas 3 anos-alvo disponíveis → validação separada por aluno (não temporal pura)
-- Desequilíbrio de classes (~72% positivo) — atenção ao recall da classe minoritária
+- Ano 2023 anômalo (~88% positivos) vs ~65% nos demais
+- Gênero é atributo sensível — presente, mas de baixa importância; monitorar para evitar uso como atalho
 
 ## Privacidade
 

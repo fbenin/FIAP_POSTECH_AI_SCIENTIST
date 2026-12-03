@@ -1,9 +1,9 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Notebook 03 — Registro, Deploy e Inferência (Longitudinal)
-# MAGIC Registra o modelo aprovado no MLflow Model Registry e demonstra inferência.
-# MAGIC O modelo estima a probabilidade de IPV alto no PRÓXIMO ano a partir dos
-# MAGIC indicadores do ano atual.
+# MAGIC # Notebook 03 — Registro, Deploy e Inferência
+# MAGIC Registra o modelo de TRIAGEM (mesmo ano) no MLflow Model Registry e
+# MAGIC demonstra inferência. O modelo consolida os indicadores do ano atual num
+# MAGIC flag descritivo de IPV alto/baixo — apoio à triagem, não previsão de futuro.
 
 # COMMAND ----------
 
@@ -42,10 +42,11 @@ client = MlflowClient()
 client.update_registered_model(
     name=MODEL_NAME,
     description=(
-        "Estima se um aluno da Passos Mágicos terá IPV alto (ponto de virada >= 7) "
-        "no PRÓXIMO ano letivo, a partir dos indicadores do ano atual "
-        "(IAA, IEG, IPS, IPP, IDA, IAN, Fase, Idade, Defasagem, Gênero, Ano_ingresso). "
-        "GradientBoosting. Quality gate relativo: supera baselines Dummy e Persistência."
+        "TRIAGEM descritiva: consolida os indicadores do ano atual "
+        "(IAA, IEG, IPS, IPP, IDA, IAN, Fase, Idade, Defasagem, Gênero, Ano_ingresso) "
+        "num flag de IPV alto/baixo (ponto de virada >= 7). Apoio à priorização de "
+        "acompanhamento, NÃO previsão de futuro. Previsão prospectiva foi avaliada "
+        "e descartada (não aprendível — ver análise). Quality gate relativo (supera Dummy)."
     )
 )
 
@@ -68,15 +69,15 @@ entrada_valida = pd.DataFrame([{
 
 pred   = int(model.predict(entrada_valida)[0])
 proba  = float(model.predict_proba(entrada_valida)[0][1])
-label  = ("IPV alto no próximo ano (trajetória de ponto de virada)" if pred == 1
-          else "IPV baixo no próximo ano (acompanhamento recomendado)")
+label  = ("IPV alto no estado atual (trajetória de ponto de virada)" if pred == 1
+          else "IPV baixo no estado atual (acompanhamento recomendado)")
 
 print("=== INFERÊNCIA — Entrada Válida ===")
 print(entrada_valida.to_string())
-print(f"\nPrevisão:    {pred} — {label}")
-print(f"Probabilidade de IPV alto no próximo ano: {proba:.1%}")
-print("\n⚠️  Previsão para o PRÓXIMO ano e sinal de apoio pedagógico.")
-print("    Não substitui a avaliação profissional da equipe.")
+print(f"\nTriagem:     {pred} — {label}")
+print(f"Probabilidade IPV alto: {proba:.1%}")
+print("\n⚠️  Flag DESCRITIVO do estado atual (triagem), não previsão de futuro.")
+print("    Sinal de apoio pedagógico — não substitui a avaliação da equipe.")
 
 # COMMAND ----------
 # MAGIC %md ## 4. Teste de entrada inválida (tratamento de erro)
@@ -115,17 +116,17 @@ print(safe_predict({**entrada_valida.iloc[0].to_dict(), "IEG": "alto"}))
 # COMMAND ----------
 
 # Carrega teste e registra predições para monitoramento futuro
-test  = spark.read.table("workspace.default.pm_pairs_test").toPandas()
+test  = spark.read.table("workspace.default.pm_cur_test").toPandas()
 FEAT  = REQUIRED_COLS
 
 X_test = test[FEAT]
 preds  = model.predict(X_test)
 probas = model.predict_proba(X_test)[:, 1]
 
-monitor_df = test[["RA", "ANO_t", "ANO_next", "target_next"]].copy()
+monitor_df = test[["RA", "ANO", "target_ipv_alto"]].copy()
 monitor_df["pred"]           = preds
 monitor_df["proba_ipv_alto"] = probas.round(3)
-monitor_df["acerto"]         = (monitor_df["pred"] == monitor_df["target_next"]).astype(int)
+monitor_df["acerto"]         = (monitor_df["pred"] == monitor_df["target_ipv_alto"]).astype(int)
 monitor_df["run_id"]         = PROMOTED_RUN_ID
 monitor_df["modelo_versao"]  = result.version
 

@@ -1,9 +1,10 @@
 """
 Prediction utilities for model consumption and input validation.
 
-The model is LONGITUDINAL: given a student's indicators at the end of the
-current year, it estimates the probability that the student will have a HIGH
-IPV (ponto de virada >= 7) in the FOLLOWING year.
+The DEPLOYED model is a same-year TRIAGE classifier: given a student's current
+indicators, it returns a consolidated flag of the current state (IPV alto/baixo).
+It is DESCRIPTIVE, not a forecast — see docs/architecture.md. The flag is used
+to help prioritise who may need pedagogical accompaniment, never as a decision.
 """
 import pandas as pd
 import numpy as np
@@ -12,13 +13,13 @@ from features import NUMERIC_FEATURES, CATEGORICAL_FEATURES, FEATURES
 REQUIRED_INPUT_COLS = FEATURES
 
 LABEL_MAP = {
-    1: "Tende a IPV alto no próximo ano (trajetória de ponto de virada)",
-    0: "Tende a IPV baixo no próximo ano (acompanhamento recomendado)",
+    1: "IPV alto no estado atual (trajetória de ponto de virada)",
+    0: "IPV baixo no estado atual (acompanhamento recomendado)",
 }
 
 DISCLAIMER = (
-    "⚠️  Previsão para o PRÓXIMO ano letivo e sinal de apoio pedagógico. "
-    "Não substitui a avaliação profissional da equipe da associação."
+    "⚠️  Flag DESCRITIVO do estado atual (triagem), não uma previsão de futuro. "
+    "Sinal de apoio pedagógico — não substitui a avaliação profissional da equipe."
 )
 
 
@@ -47,6 +48,6 @@ def predict(model, data: dict) -> dict:
     return {
         "prediction": pred,
         "label":       LABEL_MAP[pred],
-        "probability_ipv_alto_proximo_ano": round(proba, 3),
+        "probability_ipv_alto": round(proba, 3),
         "disclaimer":  DISCLAIMER,
     }

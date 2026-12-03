@@ -5,19 +5,17 @@
 ```
 CSV (Mac) → Databricks Upload → Delta Table (raw)
                                        ↓
-                            Notebook 01: Qualidade + Pares longitudinais
+                 Notebook 01: Qualidade + 2 datasets
+          (pm_cur_* para deploy, pm_pairs_* para análise)
                                        ↓
-                   Delta Tables: pm_pairs_train / pm_pairs_test
+                       Notebook 02: Treino + MLflow
+   Parte A: análise longitudinal (prova que prever o futuro falha)
+   Parte B: modelo de TRIAGEM (mesmo ano) — Dummy vs GBM + quality gate
                                        ↓
-                          Notebook 02: Treino + MLflow
-             Baselines (Dummy + Persistência) vs Candidato (GBM)
+                   Notebook 03: Registro + Inferência
+                    MLflow Model Registry → "champion"
                                        ↓
-                   Quality Gate RELATIVO (supera baselines + piso AUC)
-                                       ↓
-                          Notebook 03: Registro + Inferência
-                           MLflow Model Registry → "champion"
-                                       ↓
-                            pm_predictions_log (monitoramento)
+                      pm_predictions_log (monitoramento)
 ```
 
 ## Stack
@@ -27,97 +25,92 @@ CSV (Mac) → Databricks Upload → Delta Table (raw)
 | Execução | Databricks Free Edition |
 | Dados | Delta Lake (Unity Catalog) |
 | Rastreamento | MLflow (integrado ao Databricks) |
-| Modelos | scikit-learn (Dummy + Persistência + GradientBoosting) |
+| Modelos | scikit-learn (Dummy + GradientBoosting) |
 | Repositório | GitHub |
 
-## Decisão de target — e por que é LONGITUDINAL
+## A decisão central: o que é — e o que NÃO é — previsível
 
-**Target:** `target_next` = 1 se o IPV do aluno no **ano seguinte (t+1)** for >= 7.
-**Unidade de análise:** par aluno-ano `(RA, ano t)` em que o ano `t+1` também existe.
-**Features:** indicadores do **ano atual (t)**.
+Investigamos o alvo recomendado pelo enunciado (ponto de virada / IPV) e
+chegamos a uma conclusão que virou o eixo do trabalho.
 
-### Por que NÃO prever o IPV do mesmo ano (decisão corrigida)
+### 1. Prever o IPV do PRÓXIMO ano não é aprendível (achado principal)
 
-A primeira versão previa o IPV do *mesmo ano* a partir de IAA, IEG, IPS, IPP,
-IDA, IAN. Isso foi **descartado** por dois motivos — ambos diretamente ligados
-ao que o enunciado do Datathon exige (box da pág. 3 e pergunta 2, "momento da
-previsão"):
+Testamos, com split temporal honesto (treino < 2025, teste = 2025), prever o
+IPV do ano seguinte a partir dos indicadores do ano atual. Resultado:
 
-1. **Não há um "momento da previsão" real.** IPV e os demais indicadores são
-   todos produzidos na **mesma avaliação anual do PEDE**. No instante em que a
-   ONG conheceria IAA/IEG/etc., o IPV daquele ano já estaria calculado — não
-   sobra nenhum momento em que as features existam e o alvo ainda não. Usar
-   essas features seria usar "variáveis que só seriam conhecidas depois do
-   momento em que a previsão seria feita" — exatamente o que o enunciado proíbe.
-2. **Circularidade estatística.** Uma regressão linear de IPV sobre os 6
-   indicadores do mesmo ano dá **R² ≈ 0.61**: o alvo é em boa parte explicável
-   pelas próprias features. A correlação IPV×IPP no mesmo ano é 0.69; IPV×IEG,
-   0.54.
+| Formulação | Resultado no teste 2025 |
+|---|---|
+| IPV≥7 t+1 (classificação) | AUC ~0.49–0.55 (acaso) |
+| IPV t+1 (regressão) | R² ≈ −0.34 (pior que a média) |
+| Queda de IPV em t+1 | AUC ≈ 0.48 |
 
-### Por que o longitudinal resolve
+A correlação dos indicadores do ano `t` com o IPV de `t+1` é ~0.09–0.26 — sinal
+praticamente ausente. **Previsão prospectiva não é um alvo defensável com estes
+dados.** O enunciado prevê esse caso: *"Se não houver um alvo defensável, a
+equipe deverá justificar a limitação e propor uma alternativa supervisionada
+viável ou uma abordagem de priorização não preditiva."*
 
-Prever o IPV de `t+1` a partir dos indicadores de `t` cria um momento de
-previsão legítimo (fim do ano letivo → sinaliza quem acompanhar no ano
-seguinte) e **quebra a circularidade**: a correlação dos indicadores de `t`
-com o IPV de `t+1` cai para **0.09–0.26**. O problema fica mais difícil e
-honesto — é o comportamento esperado de uma previsão real.
+### 2. Por que NÃO prever o IPV do MESMO ano de forma ingênua
 
-Viabilidade confirmada nos dados: **1.849 pares** (1.587 alunos, 1.159 deles
-com ≥ 2 anos observados) — amostra suficiente.
+IPV e os demais indicadores (IAA, IEG, IPS, IPP, IDA, IAN) são produzidos na
+**mesma avaliação anual do PEDE**. Logo:
 
-## Split temporal
+- **Não há "momento da previsão" real** — quando a ONG conhece os indicadores,
+  o IPV daquele ano já existe. Usá-los como features seria usar variáveis
+  conhecidas só depois do momento da previsão (proibido pelo enunciado).
+- **Circularidade:** uma regressão de IPV sobre os 6 indicadores do mesmo ano
+  dá R² ≈ 0.61 — o alvo é em boa parte re-expressão das próprias features.
 
-Split pelo **ano-alvo** (`ANO_next`):
+### 3. O modelo que entregamos: TRIAGEM descritiva do mesmo ano
 
-| Conjunto | Ano-alvo | Pares |
+Dado que (1) o futuro não é previsível e (2) o mesmo-ano é circular, o modelo
+registrado/servido é assumido **explicitamente** como uma ferramenta
+**descritiva de triagem**, não uma previsão:
+
+- **O que faz:** consolida os indicadores do ano atual num flag único
+  (IPV alto/baixo) para **priorizar quem acompanhar**.
+- **Honestidade sobre a circularidade:** ele não traz informação preditiva nova
+  além do próprio IPV; seu valor é **operacional** (um flag único e auditável) e
+  **demonstrar o ciclo MLOps completo** — que é o foco do desafio ("o foco
+  principal é o deploy").
+- **Uso responsável:** é sinal de apoio, nunca decisão sobre um aluno.
+
+## Datasets e split temporal
+
+| Tabela Delta | Uso | Split |
 |---|---|---|
-| Treino | 2023–2024 | ~1.255 |
-| Teste | 2025 | ~594 |
+| `pm_cur_train` / `pm_cur_test` | Deploy (triagem, mesmo ano) | treino < 2025 / teste 2025 |
+| `pm_pairs_train` / `pm_pairs_test` | Análise (longitudinal t→t+1) | treino < 2025 / teste 2025 |
 
-- O **teste é 100% futuro** (prevê 2025), o que sustenta a ausência de
-  vazamento temporal.
-- A **validação** é separada do treino por **aluno (RA)** via `GroupShuffleSplit`,
-  para que um mesmo aluno nunca apareça em treino e validação ao mesmo tempo
-  (evita vazamento por estudante — pergunta 6 do enunciado). Não há um 4º ano
-  para uma validação temporal pura, e isso está documentado como limitação.
+- O **teste é sempre 2025 (futuro)** — sustenta a ausência de vazamento temporal.
+- A **validação** do modelo de triagem é separada do treino por **aluno (RA)**
+  via `GroupShuffleSplit` — um mesmo aluno não aparece em treino e validação
+  (evita vazamento por estudante, pergunta 6 do enunciado).
 
-## Quality gate — por que é RELATIVO
+## Quality gate — relativo
 
-O gate absoluto original (`F1>=0.65`, `AUC>=0.70`) **não faz mais sentido**:
-com o alvo ~72% positivo, um F1 de 0.65 é quase trivial de atingir chutando a
-classe majoritária, e com a previsão honesta o AUC absoluto é naturalmente
-modesto. Adotamos um gate **relativo**, que é o que o enunciado pede
-("comparando-a com o baseline"):
+Gate absoluto arbitrário não faz sentido (alvo ~72% positivo torna F1 alto
+trivial). O candidato só é promovido se **superar o baseline Dummy** (AUC e F1)
+e atingir um **piso de AUC** — exatamente o "comparando-a com o baseline" do
+enunciado. Para o modelo de triagem o gate é facilmente superado (AUC ~0.9);
+isso é esperado dada a circularidade e não é apresentado como mérito preditivo.
 
-- supera o **Dummy** (classe majoritária) em AUC e F1; **e**
-- supera a **baseline de persistência** (repetir o rótulo do ano atual) em AUC; **e**
-- atinge um **piso realista** de AUC (0.60).
-
-Promover o modelo apenas se ele vencer baselines — e não escolher "o de maior
-número por conveniência" — é exatamente o critério exigido.
-
-## Features utilizadas (do ano t)
+## Features utilizadas (indicadores + perfil do ano t)
 
 | Feature | Tipo | Descrição |
 |---|---|---|
-| IAA | Numérica | Auto-avaliação do aluno (0–10) |
-| IEG | Numérica | Engajamento nas atividades (0–10) |
-| IPS | Numérica | Indicador psicossocial (0–10) |
-| IPP | Numérica | Indicador psicopedagógico (0–10) |
-| IDA | Numérica | Desempenho acadêmico (0–10) |
-| IAN | Numérica | Adequação de nível (2.5, 5 ou 10) |
+| IAA, IEG, IPS, IPP, IDA, IAN | Numérica | Indicadores PEDE (0–10) |
 | Fase | Categórica | Fase na associação |
 | Idade | Numérica | Idade do aluno |
 | Defasagem | Numérica | Fase efetiva − Fase ideal |
 | Gênero | Categórica | Gênero informado |
 | Ano_ingresso | Numérica | Ano de entrada na associação |
 
-**NÃO inclui:** IPV e INDE do ano t (ligados ao alvo), RA (identificador direto).
+**NÃO inclui:** IPV e INDE (ligados ao alvo), RA (identificador direto).
 
 ## Nota sobre nomes de coluna
 
-O CSV bruto traz `Ano ingresso` com espaço, que o Delta Lake rejeita. A coluna é
-renomeada para `Ano_ingresso` **na ingestão** (Notebook 01 e `data.normalize_columns`),
-de modo que todo o pipeline — `src/`, notebooks e testes — usa o nome único
-`Ano_ingresso`.
-
+O CSV bruto traz `Ano ingresso` com espaço, rejeitado pelo Delta Lake. É
+renomeado para `Ano_ingresso` **na ingestão** (Notebook 01 e
+`data.normalize_columns`), de modo que `src/`, notebooks e testes usam o nome
+único `Ano_ingresso`.
