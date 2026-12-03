@@ -140,3 +140,24 @@ acc = monitor_df["acerto"].mean()
 print(f"Predições salvas em workspace.default.pm_predictions_log")
 print(f"Acurácia no teste: {acc:.1%}")
 print(f"\nNotebook 03 concluído — modelo '{MODEL_NAME}' v{result.version} em produção.")
+
+# COMMAND ----------
+# MAGIC %md ## 6. Exporta o modelo (.pkl) para o app de consumo (Streamlit)
+
+# COMMAND ----------
+
+# Exporta o pipeline treinado para um .pkl, baixado e colocado em app/model/model.pkl
+# do repositório (ver README). Permite rodar o app Streamlit localmente, sem
+# depender de credenciais do Databricks.
+import joblib, sklearn, os
+
+os.makedirs("/tmp/pm_export", exist_ok=True)
+joblib.dump(model, "/tmp/pm_export/model.pkl")
+print(f"model.pkl salvo | scikit-learn == {sklearn.__version__}")
+print("Baixe via: Catalog/DBFS ou dbutils.fs, e coloque em app/model/model.pkl")
+print("IMPORTANTE: use esta mesma versão do scikit-learn em app/requirements.txt")
+
+# Em workspaces com acesso a DBFS/Volumes, copie para um caminho baixável:
+# dbutils.fs.cp("file:/tmp/pm_export/model.pkl", "dbfs:/FileStore/model.pkl")
+# e baixe em https://<workspace>/files/model.pkl
+

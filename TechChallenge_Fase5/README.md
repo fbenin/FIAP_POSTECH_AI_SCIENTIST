@@ -73,6 +73,29 @@ pip install -r requirements.txt pytest
 python -m pytest tests/ -v
 ```
 
+## App de consumo (Streamlit)
+
+Cliente leve que consome o modelo de triagem e mostra o flag + probabilidade.
+Carrega o modelo de um `.pkl` exportado do Databricks (não depende de credenciais).
+
+### 1. Exportar o modelo do Databricks
+Rode a **seção 6 do Notebook 03** — ela gera `model.pkl` e imprime a versão do
+`scikit-learn` usada. Baixe o arquivo e coloque em `app/model/model.pkl`.
+
+> **Importante:** ajuste `scikit-learn` em `app/requirements.txt` para a mesma
+> versão impressa no Databricks, senão o `.pkl` pode não carregar.
+
+### 2. Rodar localmente
+```bash
+pip install -r app/requirements.txt
+streamlit run app/app.py
+```
+
+### 3. Publicar no Streamlit Community Cloud (opcional)
+- Faça push do repositório no GitHub (sem o `.pkl`, que é ignorado).
+- Em share.streamlit.io, aponte para `TechChallenge_Fase5/app/app.py`.
+- Suba o `model.pkl` como *secret file* ou via storage, pois ele não vai no Git.
+
 ## Aviso de uso responsável
 
 As previsões deste modelo são sinais de **apoio pedagógico**, não diagnósticos.  

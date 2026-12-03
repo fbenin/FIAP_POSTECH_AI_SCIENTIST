@@ -22,3 +22,6 @@ venv/
 
 # Databricks
 *.dbc
+
+# Modelo exportado do Databricks (binário; gerar via Notebook 03)
+app/model/*.pkl
