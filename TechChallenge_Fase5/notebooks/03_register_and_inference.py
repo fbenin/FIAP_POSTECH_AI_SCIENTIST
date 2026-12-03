@@ -12,7 +12,10 @@ import mlflow.sklearn
 import pandas as pd
 import json
 
-MODEL_NAME      = "passos-magicos-ipv-classifier"
+# Databricks Free Edition usa Unity Catalog: nome do modelo tem 3 níveis
+# (catalog.schema.nome) e NÃO aceita hífen — por isso usamos underscores.
+mlflow.set_registry_uri("databricks-uc")
+MODEL_NAME      = "workspace.default.passos_magicos_ipv_classifier"
 _user = spark.sql("SELECT current_user()").collect()[0][0]
 EXPERIMENT_NAME = f"/Users/{_user}/passos-magicos-experiment"
 
